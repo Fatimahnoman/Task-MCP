@@ -1,0 +1,21 @@
+{
+	"name": "learn-mcp-step-04",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-11-28",
+	"vars": {
+		"BETTER_AUTH_URL": "https://learn-mcp-step-04.fatima-mcp.workers.dev"
+	},
+	"kv_namespaces": [
+  {
+    "binding": "NOTES",
+    "id": "ae188aa0893b498084fdc533a7f7bcc9"
+  	}
+	],
+	"d1_databases": [
+		{
+			"binding": "AUTH_DB",
+			"database_name": "learn-mcp-step-04-auth",
+			"database_id": "d5b75fbb-cfc4-4039-a5f1-888744f3e0d6"
+		}
+	]
+} 
