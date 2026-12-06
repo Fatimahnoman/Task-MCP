@@ -1,0 +1,30 @@
+import { randomBytes } from "node:crypto";
+import path from "node:path";
+import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+  plugins: [
+    cloudflareTest(async () => {
+      // The plugin's Miniflare database starts empty, so tests apply the same
+      // generated migration that learners apply locally and remotely.
+      const migrations = await readD1Migrations(path.resolve(process.cwd(), "migrations"));
+      return {
+        wrangler: { configPath: "./wrangler.jsonc" },
+        // The deprecated pool ships an older workerd; this affects tests only.
+        miniflare: {
+          compatibilityDate: "2026-08-22",
+          bindings: {
+            // Miniflare otherwise rewrites vars to its local origin. Keep the
+            // same value Wrangler binds in the deployed Worker.
+            BETTER_AUTH_URL: "https://learn-mcp-step-05.fatima-mcp.workers.dev",
+            // Generate a throwaway test key so no credential value lives in source.
+            BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
+            TEST_MIGRATIONS: migrations,
+          },
+        },
+      };
+    }),
+  ],
+  test: { setupFiles: ["./test/setup.ts"] },
+});
