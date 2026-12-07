@@ -1,12 +1,15 @@
 {
   "name": "step-05-relational-databases",
   "version": "1.0.0",
-  "description": "Notes server with tools, resources and prompts, written in TypeScript and running on Cloudflare Workers.",
+  "description": "Sales MCP server with Neon Postgres business data and Better Auth, written in TypeScript and running on Cloudflare Workers.",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "typecheck": "wrangler types && tsc",
     "test": "vitest run",
+    "test:db": "vitest run --config vitest.db.config.ts",
+    "db:migrate": "node scripts/migrate.mjs",
+    "db:seed:company": "node scripts/seed-my-company.mjs",
     "auth:generate": "auth generate --config ./auth.config.ts --output ./migrations/0001_better_auth.sql --yes"
   },
   "keywords": [],
@@ -20,11 +23,13 @@
     "@modelcontextprotocol/server": "2.4.0",
     "agents": "^0.34.1",
     "better-auth": "1.7.29",
+    "pg": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.0.0",
     "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
     "auth": "1.7.29",
     "typescript": "^7.0.2",
     "vitest": "4.1.12",

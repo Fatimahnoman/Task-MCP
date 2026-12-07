@@ -21,10 +21,19 @@ export default defineConfig({
             // Generate a throwaway test key so no credential value lives in source.
             BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
             TEST_MIGRATIONS: migrations,
+            // Real-DB tests only. Never printed. Provided by the test runner's environment.
+            ...(process.env.TEST_DATABASE_URL
+              ? { TEST_DATABASE_URL: process.env.TEST_DATABASE_URL }
+              : {}),
+            ...(process.env.DATABASE_URL ? { DATABASE_URL: process.env.DATABASE_URL } : {}),
           },
         },
       };
     }),
   ],
-  test: { setupFiles: ["./test/setup.ts"] },
+  test: {
+    setupFiles: ["./test/setup.ts"],
+    // Real-DB tests run in plain Node via vitest.db.config.ts (npm run test:db).
+    exclude: ["**/node_modules/**", "**/.wrangler/**", "test/sales-db.spec.ts"],
+  },
 });

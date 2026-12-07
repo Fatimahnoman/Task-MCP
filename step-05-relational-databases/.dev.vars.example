@@ -1,2 +1,6 @@
 BETTER_AUTH_URL=http://localhost:8787
 BETTER_AUTH_SECRET=<paste-a-secret-you-generated-yourself>
+
+# Neon Postgres connection string for the business database (step-05 branch).
+# Do not commit the real value. For local runs, put it in .dev.vars.
+DATABASE_URL=postgresql://USER:PASSWORD@HOST/neondb?sslmode=require
