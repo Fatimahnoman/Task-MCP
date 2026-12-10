@@ -1,0 +1,43 @@
+{
+  "name": "step-06-relational-databases",
+  "version": "1.0.0",
+  "description": "Sales MCP server with Neon Postgres business data and Better Auth, written in TypeScript and running on Cloudflare Workers.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "wrangler types && tsc",
+    "test": "vitest run",
+    "test:db": "vitest run --config vitest.db.config.ts",
+    "db:migrate": "node scripts/migrate.mjs",
+    "db:seed:company": "node scripts/seed-my-company.mjs",
+    "auth:generate": "auth generate --config ./auth.config.ts --output ./migrations/0001_better_auth.sql --yes"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@better-auth/cimd": "1.7.29",
+    "@better-auth/mcp": "1.7.29",
+    "@better-auth/oauth-provider": "1.7.29",
+    "@modelcontextprotocol/server": "2.4.0",
+    "@neondatabase/serverless": "1.2.1",
+    "agents": "^0.34.1",
+    "better-auth": "1.7.29",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.0.0",
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "auth": "1.7.29",
+    "typescript": "^7.0.2",
+    "vitest": "4.1.12",
+    "wrangler": "^4.169.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261127.1": true
+  }
+}
