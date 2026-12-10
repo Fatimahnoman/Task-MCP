@@ -21,6 +21,7 @@
     "@better-auth/mcp": "1.7.29",
     "@better-auth/oauth-provider": "1.7.29",
     "@modelcontextprotocol/server": "2.4.0",
+    "@neondatabase/serverless": "1.2.1",
     "agents": "^0.34.1",
     "better-auth": "1.7.29",
     "pg": "^8.23.1",

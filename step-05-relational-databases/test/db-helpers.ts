@@ -49,10 +49,7 @@ function preferDirectTestUrl(connectionString: string): {
   return { connectionString, usedDirect: false };
 }
 
-function getTestDatabaseUrl(): string {
-  const testUrl = process.env.TEST_DATABASE_URL;
-  const databaseUrl = process.env.DATABASE_URL;
-
+export function resolveTestDatabaseUrl(testUrl: string | undefined, databaseUrl?: string): string {
   if (!testUrl) {
     throw new Error(
       "TEST_DATABASE_URL is required for real-database tests. Provide a disposable test database (local Postgres or a Neon branch made for the run) via environment variable."
@@ -73,6 +70,10 @@ function getTestDatabaseUrl(): string {
     );
   }
   return direct.connectionString;
+}
+
+function getTestDatabaseUrl(): string {
+  return resolveTestDatabaseUrl(process.env.TEST_DATABASE_URL, process.env.DATABASE_URL);
 }
 
 async function listPublicAndStagingTables(client: pg.Client): Promise<string[]> {
@@ -182,8 +183,13 @@ function isExpectedCloseError(message: string): boolean {
   );
 }
 
-export async function setupTestDatabase(): Promise<TestDb> {
-  const databaseUrl = getTestDatabaseUrl();
+export async function setupTestDatabase(options?: {
+  testUrl?: string;
+  databaseUrl?: string;
+}): Promise<TestDb> {
+  const databaseUrl = options?.testUrl
+    ? resolveTestDatabaseUrl(options.testUrl, options.databaseUrl)
+    : getTestDatabaseUrl();
   const client = new Client({
     connectionString: databaseUrl,
     // Avoid hanging forever on a broken socket.
@@ -235,3 +241,45 @@ export async function teardownTestDatabase(db: TestDb | undefined): Promise<void
 
 export const DEMO_ORG_ID = "demo-stockroom";
 export const OTHER_ORG_ID = "other-company";
+
+export async function seedDemoDataForOrg(client: pg.Client, orgId: string): Promise<void> {
+  if (orgId === DEMO_ORG_ID) return;
+  await client.query(`DELETE FROM staging.flat_sales WHERE org_id = $1`, [orgId]);
+  await client.query(
+    `INSERT INTO staging.flat_sales (
+       org_id, order_line_id, order_id, order_date,
+       customer_name, customer_email, customer_city,
+       product_name, product_category, unit_price, quantity
+     )
+     SELECT $1, order_line_id, order_id, order_date,
+       customer_name, customer_email, customer_city,
+       product_name, product_category, unit_price, quantity
+     FROM staging.flat_sales WHERE org_id = $2`,
+    [orgId, DEMO_ORG_ID]
+  );
+  await client.query(`DELETE FROM order_items WHERE org_id = $1`, [orgId]);
+  await client.query(`DELETE FROM orders WHERE org_id = $1`, [orgId]);
+  await client.query(`DELETE FROM products WHERE org_id = $1`, [orgId]);
+  await client.query(`DELETE FROM categories WHERE org_id = $1`, [orgId]);
+  await client.query(`DELETE FROM customers WHERE org_id = $1`, [orgId]);
+  await client.query(`INSERT INTO customers (org_id, customer_id, name, email, city)
+    SELECT $1, customer_id, name, email, city FROM customers WHERE org_id = $2`, [orgId, DEMO_ORG_ID]);
+  await client.query(`INSERT INTO categories (org_id, category_id, name)
+    SELECT $1, category_id, name FROM categories WHERE org_id = $2`, [orgId, DEMO_ORG_ID]);
+  await client.query(`INSERT INTO products (org_id, product_id, category_id, name, catalog_price)
+    SELECT $1, product_id, category_id, name, catalog_price FROM products WHERE org_id = $2`, [orgId, DEMO_ORG_ID]);
+  await client.query(`INSERT INTO orders (org_id, order_id, customer_id, order_date)
+    SELECT $1, order_id, customer_id, order_date FROM orders WHERE org_id = $2`, [orgId, DEMO_ORG_ID]);
+  await client.query(`INSERT INTO order_items (org_id, order_id, product_id, quantity, unit_price)
+    SELECT $1, order_id, product_id, quantity, unit_price FROM order_items WHERE org_id = $2`, [orgId, DEMO_ORG_ID]);
+}
+
+export async function cleanupOrgData(client: pg.Client, orgId: string): Promise<void> {
+  if (orgId === DEMO_ORG_ID) return;
+  await client.query(`DELETE FROM order_items WHERE org_id = $1`, [orgId]);
+  await client.query(`DELETE FROM orders WHERE org_id = $1`, [orgId]);
+  await client.query(`DELETE FROM products WHERE org_id = $1`, [orgId]);
+  await client.query(`DELETE FROM categories WHERE org_id = $1`, [orgId]);
+  await client.query(`DELETE FROM customers WHERE org_id = $1`, [orgId]);
+  await client.query(`DELETE FROM staging.flat_sales WHERE org_id = $1`, [orgId]);
+}

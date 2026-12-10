@@ -22,10 +22,11 @@ export default defineConfig({
             BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
             TEST_MIGRATIONS: migrations,
             // Real-DB tests only. Never printed. Provided by the test runner's environment.
+            // Safety: never bind the dev DATABASE_URL. Workers tests only get TEST_DATABASE_URL.
             ...(process.env.TEST_DATABASE_URL
               ? { TEST_DATABASE_URL: process.env.TEST_DATABASE_URL }
               : {}),
-            ...(process.env.DATABASE_URL ? { DATABASE_URL: process.env.DATABASE_URL } : {}),
+            DATABASE_URL: process.env.TEST_DATABASE_URL ?? "",
           },
         },
       };
@@ -34,6 +35,11 @@ export default defineConfig({
   test: {
     setupFiles: ["./test/setup.ts"],
     // Real-DB tests run in plain Node via vitest.db.config.ts (npm run test:db).
-    exclude: ["**/node_modules/**", "**/.wrangler/**", "test/sales-db.spec.ts"],
+    exclude: [
+      "**/node_modules/**",
+      "**/.wrangler/**",
+      "test/sales-db.spec.ts",
+      "test/db-unavailable.spec.ts",
+    ],
   },
 });

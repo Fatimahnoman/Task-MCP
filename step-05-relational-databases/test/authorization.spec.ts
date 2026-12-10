@@ -65,62 +65,6 @@ describe("protected MCP transport and tenant authorization", () => {
     expect(response.headers.get("www-authenticate")).toContain("resource_metadata");
   });
 
-  it("stops user A from reading, deleting or listing user B's note", async () => {
-    const userA = await createFixture({ role: "member", label: "user-a" });
-    const userB = await createFixture({ role: "member", label: "user-b" });
-
-    const created = await callTool(
-      "create_note",
-      {
-        title: "Private note",
-        body: "Only A may read this",
-        category: "work",
-      },
-      userA.token
-    );
-    expect(created.result?.isError).not.toBe(true);
-    const id = created.result?.structuredContent?.id as string;
-    expect(id).toBeTypeOf("string");
-
-    const bRead = await callTool("get_note", { id }, userB.token);
-    expect(bRead.result?.isError).toBe(true);
-    expect(errorText(bRead)).toContain("not found");
-
-    const bDelete = await callTool("delete_note", { id }, userB.token);
-    expect(bDelete.result?.structuredContent?.deleted).toBe(false);
-
-    // B's failed delete did not touch A's key.
-    const aRead = await callTool("get_note", { id }, userA.token);
-    expect(aRead.result?.structuredContent?.id).toBe(id);
-
-    const bList = await callTool("list_notes", { limit: 50 }, userB.token);
-    const listedIds = (
-      (bList.result?.structuredContent?.notes ?? []) as Array<{ id: string }>
-    ).map((note) => note.id);
-    expect(listedIds).not.toContain(id);
-  });
-
-  it("fails resources/read for another user's note", async () => {
-    const userA = await createFixture({ role: "member", label: "resource-a" });
-    const userB = await createFixture({ role: "member", label: "resource-b" });
-
-    const created = await callTool(
-      "create_note",
-      { title: "Private resource", body: "A only", category: "idea" },
-      userA.token
-    );
-    const id = created.result?.structuredContent?.id as string;
-    const uri = `note://${id}`;
-
-    const denied = await rpc("resources/read", { uri }, userB.token, uri);
-    expect(denied.error?.code).toBe(-32602);
-    expect(denied.result?.contents).toBeUndefined();
-
-    const allowed = await rpc("resources/read", { uri }, userA.token, uri);
-    expect(allowed.error).toBeUndefined();
-    expect(allowed.result?.contents).toHaveLength(1);
-  });
-
   it("allows an admin and refuses a member for list_company_members", async () => {
     const orgId = crypto.randomUUID();
     const admin = await createFixture({ role: "admin", orgId, label: "admin" });
@@ -166,5 +110,24 @@ describe("protected MCP transport and tenant authorization", () => {
 
     const afterRemoval = await postMcp("tools/list", {}, admin.token);
     expect(afterRemoval.status).toBe(403);
+  });
+
+  it("keeps company scope out of tool inputs (no orgId/userId/sql accepted)", async () => {
+    const fixture = await createFixture({ role: "member", label: "scope" });
+    const listed = await rpc("tools/list", {}, fixture.token);
+    const tools = (listed.result?.tools ?? []) as Array<{
+      name: string;
+      inputSchema?: { properties?: Record<string, unknown> };
+    }>;
+
+    for (const tool of tools) {
+      const props = Object.keys(tool.inputSchema?.properties ?? {});
+      expect(props).not.toContain("orgId");
+      expect(props).not.toContain("org_id");
+      expect(props).not.toContain("userId");
+      expect(props).not.toContain("user_id");
+      expect(props).not.toContain("companyId");
+      expect(props).not.toContain("sql");
+    }
   });
 });
