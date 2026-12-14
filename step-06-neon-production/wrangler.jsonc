@@ -1,3 +1,11 @@
+﻿// Temporary Wrangler mirror used by the local Vitest runtime.
+//
+// The bootcamp standard is `cf` 1.0 with cloudflare.config.ts, which declares
+// the HYPERDRIVE binding. This project's installed @cloudflare/vitest-plugin
+// still reads Wrangler config, and Miniflare's local Hyperdrive emulation
+// cannot start on this machine, so the binding is intentionally omitted here
+// and tests use DATABASE_URL (bound from TEST_DATABASE_URL). Delete this file
+// once the test plugin reads cloudflare.config.ts directly.
 {
 	"name": "learn-mcp-step-06",
 	"main": "src/index.ts",

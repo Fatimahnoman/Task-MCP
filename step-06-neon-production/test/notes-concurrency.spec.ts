@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { callTool, createFixture, errorText, postMcp, rpc } from "./helpers";
 
 describe("sales MCP tools (read-only, no DB required for contract checks)", () => {
-  it("lists exactly the three sales tools plus list_company_members, all read-only", async () => {
+  it("lists the read tools and the one write tool with correct annotations", async () => {
     const fixture = await createFixture({ role: "member", label: "tools" });
     const listed = await rpc("tools/list", {}, fixture.token);
     expect(listed.error).toBeUndefined();
@@ -17,12 +17,16 @@ describe("sales MCP tools (read-only, no DB required for contract checks)", () =
     expect(names).toEqual([
       "answer_business_question",
       "compare_designs",
+      "create_order",
       "describe_schema",
+      "get_sales_summary",
       "list_company_members",
+      "list_orders",
     ]);
 
     for (const tool of tools) {
-      expect(tool.annotations?.readOnlyHint).toBe(true);
+      // create_order is the one write; every other tool only reads.
+      expect(tool.annotations?.readOnlyHint).toBe(tool.name !== "create_order");
       expect(tool.annotations?.destructiveHint).toBe(false);
       // No tool may accept a company/user identifier from the caller.
       const props = Object.keys(tool.inputSchema?.properties ?? {});

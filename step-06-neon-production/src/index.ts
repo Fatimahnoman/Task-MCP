@@ -20,18 +20,31 @@ import {
   type Principal,
 } from "./auth";
 import { consentPage, selectOrganizationPage, signInPage } from "./ui";
-import { withDatabase, DB_UNAVAILABLE_MESSAGE } from "./db";
+import {
+  DB_UNAVAILABLE_MESSAGE,
+  RecoverableDbError,
+  forTenant,
+  resolveDatabaseUrl,
+  withDatabase,
+} from "./db";
 import {
   COMPARE_QUESTIONS,
   MAX_ROWS,
   QUESTION_NAMES,
+  SUMMARY_GROUPS,
+  createOrder,
+  decodeOrderCursor,
   describeSchema,
+  getSalesSummary,
+  isIsoDate,
   listForeignKeys,
+  listOrders,
   listPrimaryKeys,
   runCompare,
   runNamedQuestion,
   type CompareQuestion,
   type QuestionName,
+  type SummaryGroup,
 } from "./sales";
 
 const CompanyMemberSchema = z.object({
@@ -100,7 +113,9 @@ function createServer() {
     async (_args, context) => {
       getPrincipal(context);
       try {
-        return await withDatabase(env.DATABASE_URL, async (client) => {
+        // Schema inspection reads no company rows, so it does not need a tenant
+        // transaction. Business rows always go through forTenant below.
+        return await withDatabase(resolveDatabaseUrl(env), async (client) => {
           const columns = await describeSchema(client);
           const primaryKeys = await listPrimaryKeys(client);
           const foreignKeys = await listForeignKeys(client);
@@ -191,7 +206,7 @@ function createServer() {
     async ({ question, limit }, context) => {
       const principal = getPrincipal(context);
       try {
-        return await withDatabase(env.DATABASE_URL, async (client) => {
+        return await forTenant({ databaseUrl: resolveDatabaseUrl(env), orgId: principal.orgId }, async (client) => {
           const result = await runNamedQuestion(client, principal.orgId, question as QuestionName, limit ?? 10);
           const text = [
             `Question "${question}" returned ${result.rowCount} row(s) for this company.`,
@@ -246,7 +261,7 @@ function createServer() {
     async ({ question }, context) => {
       const principal = getPrincipal(context);
       try {
-        return await withDatabase(env.DATABASE_URL, async (client) => {
+        return await forTenant({ databaseUrl: resolveDatabaseUrl(env), orgId: principal.orgId }, async (client) => {
           const result = await runCompare(client, principal.orgId, question as CompareQuestion);
           const text = [
             `Compared "${question}" for flat vs normalized design. Normalized rows: ${result.normalized.length}, flat rows: ${result.flat.length}, anomaly rows: ${result.anomalies.length}.`,
@@ -312,6 +327,276 @@ function createServer() {
         content: [{ type: "text" as const, text }],
         structuredContent: { members },
       };
+    }
+  );
+
+  server.registerTool(
+    "list_orders",
+    {
+      title: "List orders",
+      description:
+        "List this company's orders newest first, one page at a time, with optional filters and a cursor for the next page. Read-only. Use this when the user asks to browse, page through, or search orders by date range, customer, or product. Each order includes its customer, line count, units and total. Never pass SQL or a company ID; the company comes from the verified token.",
+      inputSchema: z.object({
+        dateFrom: z
+          .string()
+          .optional()
+          .describe("Earliest order date to include, as YYYY-MM-DD (inclusive)."),
+        dateTo: z
+          .string()
+          .optional()
+          .describe("Latest order date to include, as YYYY-MM-DD (inclusive)."),
+        customerId: z
+          .string()
+          .min(1)
+          .max(100)
+          .optional()
+          .describe("Only orders for this customer ID."),
+        productId: z
+          .string()
+          .min(1)
+          .max(100)
+          .optional()
+          .describe("Only orders that contain this product ID."),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(50)
+          .optional()
+          .describe("Page size (1-50). Defaults to 20."),
+        cursor: z
+          .string()
+          .min(1)
+          .max(512)
+          .optional()
+          .describe("The nextCursor value from a previous list_orders call."),
+      }),
+      outputSchema: z.object({
+        orders: z.array(z.record(z.string(), z.unknown())),
+        rowCount: z.number().int(),
+        hasMore: z.boolean(),
+        nextCursor: z.string().nullable(),
+      }),
+      annotations: {
+        title: "List orders",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ dateFrom, dateTo, customerId, productId, limit, cursor }, context) => {
+      const principal = getPrincipal(context);
+
+      if (dateFrom !== undefined && !isIsoDate(dateFrom)) {
+        return errorResult("dateFrom must be a real date in YYYY-MM-DD form.");
+      }
+      if (dateTo !== undefined && !isIsoDate(dateTo)) {
+        return errorResult("dateTo must be a real date in YYYY-MM-DD form.");
+      }
+      if (dateFrom !== undefined && dateTo !== undefined && dateFrom > dateTo) {
+        return errorResult("dateFrom must be on or before dateTo.");
+      }
+      const decoded = cursor === undefined ? undefined : decodeOrderCursor(cursor);
+      if (cursor !== undefined && decoded === null) {
+        return errorResult("That cursor is not valid. Call list_orders again without a cursor.");
+      }
+
+      try {
+        return await forTenant({ databaseUrl: resolveDatabaseUrl(env), orgId: principal.orgId }, async (client) => {
+          const page = await listOrders(client, principal.orgId, {
+            dateFrom,
+            dateTo,
+            customerId,
+            productId,
+            limit: limit ?? 20,
+            cursor: decoded ?? undefined,
+          });
+          const text = [
+            `Returned ${page.rows.length} order(s) for this company.`,
+            page.hasMore
+              ? "More orders are available. Pass nextCursor to fetch the next page."
+              : "No more orders match these filters.",
+            "Orders (JSON):",
+            JSON.stringify(page.rows, null, 2),
+          ].join("\n");
+          return {
+            content: [{ type: "text" as const, text }],
+            structuredContent: {
+              orders: page.rows,
+              rowCount: page.rows.length,
+              hasMore: page.hasMore,
+              nextCursor: page.nextCursor,
+            },
+          };
+        });
+      } catch (error) {
+        if (error instanceof RecoverableDbError) return errorResult(error.message);
+        return dbUnavailableResult();
+      }
+    }
+  );
+
+  server.registerTool(
+    "get_sales_summary",
+    {
+      title: "Get sales summary",
+      description:
+        "Summarize this company's sales by month, product or customer, with revenue, units (and orders for months and customers). Read-only. Use this when the user asks for totals or a high-level picture rather than a list of orders. Never pass SQL or a company ID; the company comes from the verified token.",
+      inputSchema: z.object({
+        groupBy: z
+          .enum(SUMMARY_GROUPS)
+          .describe("Summarize by 'month', 'product' or 'customer'."),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(50)
+          .optional()
+          .describe("Maximum groups to return (1-50). Defaults to 12."),
+        dateFrom: z
+          .string()
+          .optional()
+          .describe("Earliest order date to include, as YYYY-MM-DD (inclusive)."),
+        dateTo: z
+          .string()
+          .optional()
+          .describe("Latest order date to include, as YYYY-MM-DD (inclusive)."),
+      }),
+      outputSchema: z.object({
+        groupBy: z.enum(SUMMARY_GROUPS),
+        rows: z.array(z.record(z.string(), z.unknown())),
+        rowCount: z.number().int(),
+        truncated: z.boolean(),
+      }),
+      annotations: {
+        title: "Get sales summary",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ groupBy, limit, dateFrom, dateTo }, context) => {
+      const principal = getPrincipal(context);
+
+      if (dateFrom !== undefined && !isIsoDate(dateFrom)) {
+        return errorResult("dateFrom must be a real date in YYYY-MM-DD form.");
+      }
+      if (dateTo !== undefined && !isIsoDate(dateTo)) {
+        return errorResult("dateTo must be a real date in YYYY-MM-DD form.");
+      }
+      if (dateFrom !== undefined && dateTo !== undefined && dateFrom > dateTo) {
+        return errorResult("dateFrom must be on or before dateTo.");
+      }
+
+      try {
+        return await forTenant({ databaseUrl: resolveDatabaseUrl(env), orgId: principal.orgId }, async (client) => {
+          const result = await getSalesSummary(client, principal.orgId, {
+            groupBy: groupBy as SummaryGroup,
+            limit: limit ?? 12,
+            dateFrom,
+            dateTo,
+          });
+          const text = [
+            `Summarized sales by ${groupBy}; ${result.rows.length} group(s) for this company.`,
+            "Rows (JSON):",
+            JSON.stringify(result.rows, null, 2),
+            capNote(result.truncated).trim(),
+          ]
+            .filter((line) => line.length > 0)
+            .join("\n");
+          return {
+            content: [{ type: "text" as const, text }],
+            structuredContent: {
+              groupBy,
+              rows: result.rows,
+              rowCount: result.rows.length,
+              truncated: result.truncated,
+            },
+          };
+        });
+      } catch (error) {
+        if (error instanceof RecoverableDbError) return errorResult(error.message);
+        return dbUnavailableResult();
+      }
+    }
+  );
+
+  server.registerTool(
+    "create_order",
+    {
+      title: "Create order",
+      description:
+        "Create one order and its line items for this company in a single transaction, copying each product's current price into the sale price. Use this when the user asks to record a new order. Requires an existing customer ID and one or more product IDs with quantities. Returns a clear, recoverable error when the customer or a product is not found or an item is invalid. Never pass SQL, a company ID, or a unit price; the company and prices come from the server.",
+      inputSchema: z.object({
+        customerId: z
+          .string()
+          .min(1)
+          .max(100)
+          .describe("The existing customer ID that places the order."),
+        orderDate: z
+          .string()
+          .describe("The order date, as YYYY-MM-DD."),
+        items: z
+          .array(
+            z.object({
+              productId: z.string().min(1).max(100).describe("An existing product ID."),
+              quantity: z
+                .number()
+                .int()
+                .min(1)
+                .max(100_000)
+                .describe("Units ordered; a whole number greater than zero."),
+            })
+          )
+          .min(1)
+          .max(50)
+          .describe("The order's line items. Each product may appear once."),
+      }),
+      outputSchema: z.object({
+        order: z.record(z.string(), z.unknown()),
+      }),
+      annotations: {
+        title: "Create order",
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async ({ customerId, orderDate, items }, context) => {
+      const principal = getPrincipal(context);
+
+      if (!isIsoDate(orderDate)) {
+        return errorResult("orderDate must be a real date in YYYY-MM-DD form.");
+      }
+      if (new Set(items.map((item) => item.productId)).size !== items.length) {
+        return errorResult("Each product can appear only once in an order.");
+      }
+
+      try {
+        return await forTenant({ databaseUrl: resolveDatabaseUrl(env), orgId: principal.orgId }, async (client) => {
+          const order = await createOrder(client, principal.orgId, {
+            customerId,
+            orderDate,
+            items,
+          });
+          const text = [
+            `Created order ${order.order_id} for ${order.customer_name} on ${order.order_date}.`,
+            `Order total: ${order.order_total}.`,
+            "Order (JSON):",
+            JSON.stringify(order, null, 2),
+          ].join("\n");
+          return {
+            content: [{ type: "text" as const, text }],
+            structuredContent: { order },
+          };
+        });
+      } catch (error) {
+        if (error instanceof RecoverableDbError) return errorResult(error.message);
+        return dbUnavailableResult();
+      }
     }
   );
 

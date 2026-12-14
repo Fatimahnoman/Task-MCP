@@ -27,6 +27,8 @@ describe("real Postgres migrations (Phase A)", () => {
       "0002_normalize_1nf.sql",
       "0003_normalize_2nf.sql",
       "0004_normalize_3nf.sql",
+      "0005_connector_role.sql",
+      "0006_row_level_security.sql",
     ]);
   });
 

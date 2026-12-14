@@ -23,6 +23,37 @@ function readArg(name) {
   return undefined;
 }
 
+// Parent tables first so foreign keys are satisfied on insert.
+const COPY_TABLES = [
+  { table: "customers", columns: ["org_id", "customer_id", "name", "email", "city"] },
+  { table: "categories", columns: ["org_id", "category_id", "name"] },
+  { table: "products", columns: ["org_id", "product_id", "category_id", "name", "catalog_price"] },
+  { table: "orders", columns: ["org_id", "order_id", "customer_id", "order_date"] },
+  { table: "order_items", columns: ["org_id", "order_id", "product_id", "quantity", "unit_price"] },
+  {
+    table: "staging.flat_sales",
+    columns: [
+      "org_id",
+      "order_line_id",
+      "order_id",
+      "order_date",
+      "customer_name",
+      "customer_email",
+      "customer_city",
+      "product_name",
+      "product_category",
+      "unit_price",
+      "quantity",
+    ],
+  },
+];
+
+async function setTenant(client, orgId) {
+  // Session-level (`false`) because this script switches company mid-run:
+  // read the demo rows, then write the same rows for the target company.
+  await client.query("SELECT set_config('app.tenant_id', $1, false)", [orgId]);
+}
+
 async function main() {
   const orgId = readArg("org-id") ?? process.env.ORG_ID;
   if (!orgId) {
@@ -40,63 +71,40 @@ async function main() {
   try {
     await client.query("BEGIN");
 
-    // Copy staging rows so compare_designs works for this company.
-    await client.query(
-      `DELETE FROM staging.flat_sales WHERE org_id = $1`,
-      [orgId]
-    );
-    await client.query(
-      `INSERT INTO staging.flat_sales (
-         org_id, order_line_id, order_id, order_date,
-         customer_name, customer_email, customer_city,
-         product_name, product_category, unit_price, quantity
-       )
-       SELECT
-         $1, order_line_id, order_id, order_date,
-         customer_name, customer_email, customer_city,
-         product_name, product_category, unit_price, quantity
-       FROM staging.flat_sales
-       WHERE org_id = $2`,
-      [orgId, DEMO_ORG_ID]
-    );
+    // Row-level security is forced, so read the demo rows while acting as the
+    // demo company. Copy them into memory before switching company.
+    await setTenant(client, DEMO_ORG_ID);
+    const demoRows = new Map();
+    for (const table of COPY_TABLES) {
+      const result = await client.query(
+        `SELECT ${table.columns.join(", ")} FROM ${table.table} WHERE org_id = $1`,
+        [DEMO_ORG_ID]
+      );
+      demoRows.set(table.table, result.rows);
+    }
 
-    // Copy normalized tables in FK-safe order.
+    // Now act as the target company for every delete and insert.
+    await setTenant(client, orgId);
     await client.query(`DELETE FROM order_items WHERE org_id = $1`, [orgId]);
     await client.query(`DELETE FROM orders WHERE org_id = $1`, [orgId]);
     await client.query(`DELETE FROM products WHERE org_id = $1`, [orgId]);
     await client.query(`DELETE FROM categories WHERE org_id = $1`, [orgId]);
     await client.query(`DELETE FROM customers WHERE org_id = $1`, [orgId]);
+    await client.query(`DELETE FROM staging.flat_sales WHERE org_id = $1`, [orgId]);
 
-    await client.query(
-      `INSERT INTO customers (org_id, customer_id, name, email, city)
-       SELECT $1, customer_id, name, email, city
-       FROM customers WHERE org_id = $2`,
-      [orgId, DEMO_ORG_ID]
-    );
-    await client.query(
-      `INSERT INTO categories (org_id, category_id, name)
-       SELECT $1, category_id, name
-       FROM categories WHERE org_id = $2`,
-      [orgId, DEMO_ORG_ID]
-    );
-    await client.query(
-      `INSERT INTO products (org_id, product_id, category_id, name, catalog_price)
-       SELECT $1, product_id, category_id, name, catalog_price
-       FROM products WHERE org_id = $2`,
-      [orgId, DEMO_ORG_ID]
-    );
-    await client.query(
-      `INSERT INTO orders (org_id, order_id, customer_id, order_date)
-       SELECT $1, order_id, customer_id, order_date
-       FROM orders WHERE org_id = $2`,
-      [orgId, DEMO_ORG_ID]
-    );
-    await client.query(
-      `INSERT INTO order_items (org_id, order_id, product_id, quantity, unit_price)
-       SELECT $1, order_id, product_id, quantity, unit_price
-       FROM order_items WHERE org_id = $2`,
-      [orgId, DEMO_ORG_ID]
-    );
+    for (const table of COPY_TABLES) {
+      const rows = demoRows.get(table.table) ?? [];
+      for (const row of rows) {
+        const placeholders = table.columns.map((_, index) => `$${index + 1}`).join(", ");
+        const values = table.columns.map((column) =>
+          column === "org_id" ? orgId : row[column]
+        );
+        await client.query(
+          `INSERT INTO ${table.table} (${table.columns.join(", ")}) VALUES (${placeholders})`,
+          values
+        );
+      }
+    }
 
     const counts = await client.query(
       `SELECT

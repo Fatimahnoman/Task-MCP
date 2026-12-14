@@ -4,6 +4,8 @@ import migration0001 from "../db/migrations/0001_staging_flat_sales.sql?raw";
 import migration0002 from "../db/migrations/0002_normalize_1nf.sql?raw";
 import migration0003 from "../db/migrations/0003_normalize_2nf.sql?raw";
 import migration0004 from "../db/migrations/0004_normalize_3nf.sql?raw";
+import migration0005 from "../db/migrations/0005_connector_role.sql?raw";
+import migration0006 from "../db/migrations/0006_row_level_security.sql?raw";
 
 const { Client } = pg;
 
@@ -12,6 +14,8 @@ const MIGRATIONS: Array<{ filename: string; sql: string }> = [
   { filename: "0002_normalize_1nf.sql", sql: migration0002 },
   { filename: "0003_normalize_2nf.sql", sql: migration0003 },
   { filename: "0004_normalize_3nf.sql", sql: migration0004 },
+  { filename: "0005_connector_role.sql", sql: migration0005 },
+  { filename: "0006_row_level_security.sql", sql: migration0006 },
 ];
 
 // Tables this project's migrations create (used for safety guards/cleanup).
@@ -209,6 +213,9 @@ export async function setupTestDatabase(options?: {
     // Safety guard 2 + idempotent reset before creating anything.
     await ensureSafeTargetAndReset(client);
     await applyTestMigrations(client);
+    // With forced RLS even the owner sees nothing until a company is set.
+    // Default the session to the demo company; tests switch when needed.
+    await setSessionTenant(client, DEMO_ORG_ID);
     return db;
   } catch (error) {
     try {
@@ -229,8 +236,9 @@ export async function teardownTestDatabase(db: TestDb | undefined): Promise<void
     await cleanupCreatedObjects(db.client);
   } finally {
     db.closing = true;
-    // Remove listeners before end so pg doesn't emit late close noise.
-    db.client.removeAllListeners("error");
+    // Keep the error listener attached through end(). pg-cloudflare reports a
+    // close-race error after end(); with no listener it becomes an unhandled
+    // rejection. The handler above ignores that expected close noise.
     try {
       await db.client.end();
     } catch {
@@ -242,44 +250,103 @@ export async function teardownTestDatabase(db: TestDb | undefined): Promise<void
 export const DEMO_ORG_ID = "demo-stockroom";
 export const OTHER_ORG_ID = "other-company";
 
-export async function seedDemoDataForOrg(client: pg.Client, orgId: string): Promise<void> {
-  if (orgId === DEMO_ORG_ID) return;
-  await client.query(`DELETE FROM staging.flat_sales WHERE org_id = $1`, [orgId]);
-  await client.query(
-    `INSERT INTO staging.flat_sales (
-       org_id, order_line_id, order_id, order_date,
-       customer_name, customer_email, customer_city,
-       product_name, product_category, unit_price, quantity
-     )
-     SELECT $1, order_line_id, order_id, order_date,
-       customer_name, customer_email, customer_city,
-       product_name, product_category, unit_price, quantity
-     FROM staging.flat_sales WHERE org_id = $2`,
-    [orgId, DEMO_ORG_ID]
-  );
+/**
+ * Row-level security is forced, so even the owner role sees one company at a
+ * time. Setup code sets the company for its session, which is acceptable here
+ * because this is a disposable test client, not a pooled request. Production
+ * code uses forTenant(), which sets the company per transaction.
+ */
+export async function setSessionTenant(client: pg.Client, orgId: string): Promise<void> {
+  await client.query("SELECT set_config('app.tenant_id', $1, false)", [orgId]);
+}
+
+type CopyTable = { table: string; columns: string[] };
+
+// Parent tables first so foreign keys are satisfied on insert.
+const COPY_TABLES: CopyTable[] = [
+  {
+    table: "customers",
+    columns: ["org_id", "customer_id", "name", "email", "city"],
+  },
+  {
+    table: "categories",
+    columns: ["org_id", "category_id", "name"],
+  },
+  {
+    table: "products",
+    columns: ["org_id", "product_id", "category_id", "name", "catalog_price"],
+  },
+  {
+    table: "orders",
+    columns: ["org_id", "order_id", "customer_id", "order_date"],
+  },
+  {
+    table: "order_items",
+    columns: ["org_id", "order_id", "product_id", "quantity", "unit_price"],
+  },
+  {
+    table: "staging.flat_sales",
+    columns: [
+      "org_id",
+      "order_line_id",
+      "order_id",
+      "order_date",
+      "customer_name",
+      "customer_email",
+      "customer_city",
+      "product_name",
+      "product_category",
+      "unit_price",
+      "quantity",
+    ],
+  },
+];
+
+/** Delete one company's rows in foreign-key-safe order. */
+export async function clearOrgData(client: pg.Client, orgId: string): Promise<void> {
+  await setSessionTenant(client, orgId);
   await client.query(`DELETE FROM order_items WHERE org_id = $1`, [orgId]);
   await client.query(`DELETE FROM orders WHERE org_id = $1`, [orgId]);
   await client.query(`DELETE FROM products WHERE org_id = $1`, [orgId]);
   await client.query(`DELETE FROM categories WHERE org_id = $1`, [orgId]);
   await client.query(`DELETE FROM customers WHERE org_id = $1`, [orgId]);
-  await client.query(`INSERT INTO customers (org_id, customer_id, name, email, city)
-    SELECT $1, customer_id, name, email, city FROM customers WHERE org_id = $2`, [orgId, DEMO_ORG_ID]);
-  await client.query(`INSERT INTO categories (org_id, category_id, name)
-    SELECT $1, category_id, name FROM categories WHERE org_id = $2`, [orgId, DEMO_ORG_ID]);
-  await client.query(`INSERT INTO products (org_id, product_id, category_id, name, catalog_price)
-    SELECT $1, product_id, category_id, name, catalog_price FROM products WHERE org_id = $2`, [orgId, DEMO_ORG_ID]);
-  await client.query(`INSERT INTO orders (org_id, order_id, customer_id, order_date)
-    SELECT $1, order_id, customer_id, order_date FROM orders WHERE org_id = $2`, [orgId, DEMO_ORG_ID]);
-  await client.query(`INSERT INTO order_items (org_id, order_id, product_id, quantity, unit_price)
-    SELECT $1, order_id, product_id, quantity, unit_price FROM order_items WHERE org_id = $2`, [orgId, DEMO_ORG_ID]);
+  await client.query(`DELETE FROM staging.flat_sales WHERE org_id = $1`, [orgId]);
+}
+
+async function copyOrgRows(
+  client: pg.Client,
+  fromOrg: string,
+  toOrg: string,
+  table: CopyTable
+): Promise<void> {
+  await setSessionTenant(client, fromOrg);
+  const rows = await client.query(
+    `SELECT ${table.columns.join(", ")} FROM ${table.table} WHERE org_id = $1`,
+    [fromOrg]
+  );
+
+  await setSessionTenant(client, toOrg);
+  for (const row of rows.rows as Array<Record<string, unknown>>) {
+    const placeholders = table.columns.map((_, index) => `$${index + 1}`).join(", ");
+    const values = table.columns.map((column) =>
+      column === "org_id" ? toOrg : row[column]
+    );
+    await client.query(
+      `INSERT INTO ${table.table} (${table.columns.join(", ")}) VALUES (${placeholders})`,
+      values
+    );
+  }
+}
+
+export async function seedDemoDataForOrg(client: pg.Client, orgId: string): Promise<void> {
+  if (orgId === DEMO_ORG_ID) return;
+  await clearOrgData(client, orgId);
+  for (const table of COPY_TABLES) {
+    await copyOrgRows(client, DEMO_ORG_ID, orgId, table);
+  }
 }
 
 export async function cleanupOrgData(client: pg.Client, orgId: string): Promise<void> {
   if (orgId === DEMO_ORG_ID) return;
-  await client.query(`DELETE FROM order_items WHERE org_id = $1`, [orgId]);
-  await client.query(`DELETE FROM orders WHERE org_id = $1`, [orgId]);
-  await client.query(`DELETE FROM products WHERE org_id = $1`, [orgId]);
-  await client.query(`DELETE FROM categories WHERE org_id = $1`, [orgId]);
-  await client.query(`DELETE FROM customers WHERE org_id = $1`, [orgId]);
-  await client.query(`DELETE FROM staging.flat_sales WHERE org_id = $1`, [orgId]);
+  await clearOrgData(client, orgId);
 }
