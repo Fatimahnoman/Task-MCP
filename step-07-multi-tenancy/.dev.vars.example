@@ -1,0 +1,10 @@
+﻿BETTER_AUTH_SECRET=replace-with-a-long-random-secret
+BETTER_AUTH_URL=http://localhost:8787
+
+# Local Hyperdrive development (preferred): set this in your shell or a .env file
+# (cf reads .env, not .dev.vars). Do not commit the real value.
+# CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgresql://USER:PASSWORD@YOUR-DEV-NEON-HOST/neondb?sslmode=require
+
+# Temporary direct connection (only if not using Hyperdrive local binding yet).
+# Use the step-06 DEV Neon branch connection string for local work.
+# DATABASE_URL=postgresql://USER:PASSWORD@YOUR-DEV-NEON-HOST/neondb?sslmode=require
