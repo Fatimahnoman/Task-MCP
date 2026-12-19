@@ -1,0 +1,57 @@
+{
+    "name": "step-10-skills-over-mcp",
+    "version": "1.0.0",
+    "description": "Sales MCP server with Neon Postgres business data and Better Auth, written in TypeScript and running on Cloudflare Workers.",
+    "scripts": {
+        "dev": "wrangler dev",
+        "deploy": "wrangler deploy",
+        "typecheck": "wrangler types && tsc --noEmit",
+        "test": "vitest run",
+        "test:db": "vitest run --config vitest.db.config.ts",
+        "db:migrate": "node scripts/migrate.mjs",
+        "db:seed:company": "node scripts/seed-my-company.mjs",
+        "auth:generate": "auth generate --config ./auth.config.ts --output ./migrations/0001_better_auth.sql --yes",
+        "embed": "node scripts/embed-policies.mjs",
+        "eval:retrieval": "node scripts/eval-retrieval.mjs",
+        "build:widgets": "node -e \"const {execSync}=require('child_process'); for(const w of ['orders-table','sales-chart','order-form']){ execSync('npx vite build', {stdio:'inherit', env:{...process.env, WIDGET:w}}); }\" && node scripts/embed-widgets.mjs",
+        "build:skills": "node scripts/embed-skills.mjs"
+    },
+    "keywords": [],
+    "author": "",
+    "license": "ISC",
+    "type": "module",
+    "dependencies": {
+        "@better-auth/cimd": "1.7.29",
+        "@better-auth/core": "1.7.29",
+        "@better-auth/mcp": "1.7.29",
+        "@better-auth/oauth-provider": "1.7.29",
+        "@modelcontextprotocol/ext-apps": "^2.1.0",
+        "@modelcontextprotocol/server": "2.4.0",
+        "@neondatabase/serverless": "1.2.1",
+        "agents": "^0.34.1",
+        "better-auth": "1.7.29",
+        "pg": "^8.23.1",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1",
+        "zod": "^4.6.7"
+    },
+    "devDependencies": {
+        "@cloudflare/vitest-plugin": "^1.0.0",
+        "@types/node": "^26.6.11",
+        "@types/pg": "^8.23.1",
+        "@types/react": "^19.3.4",
+        "@types/react-dom": "^19.3.0",
+        "@vitejs/plugin-react": "^6.3.1",
+        "auth": "1.7.29",
+        "cf": "^1.0.0",
+        "typescript": "^7.0.2",
+        "vite": "^8.4.4",
+        "vite-plugin-singlefile": "^2.3.4",
+        "vitest": "4.1.12",
+        "wrangler": "^4.169.0"
+    },
+    "allowScripts": {
+        "esbuild@0.28.2": true,
+        "workerd@1.20261127.1": true
+    }
+}
