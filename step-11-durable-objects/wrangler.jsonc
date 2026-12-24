@@ -1,0 +1,57 @@
+{
+	// Step 10's own Worker.
+	"name": "learn-mcp-step-11",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-21",
+	"vars": {
+		"BETTER_AUTH_URL": "https://learn-mcp-step-11.fatima-mcp.workers.dev"
+	},
+	"ai": {
+		"binding": "AI"
+	},
+	"d1_databases": [
+		{
+			"binding": "AUTH_DB",
+			"database_name": "learn-mcp-step-11-auth",
+			"database_id": "c32d4490-73b9-47f9-8ac0-b13c4b293419"
+		},
+		{
+			"binding": "learn_mcp_step_11_auth",
+			"database_name": "learn-mcp-step-11-auth",
+			"database_id": "c32d4490-73b9-47f9-8ac0-b13c4b293419",
+			"remote": true
+		}
+	],
+	"kv_namespaces": [
+		{
+			"binding": "TENANT_KV",
+			"id": "e954df97a1c4485d8d51b0b675a27ca8"
+		}
+	],
+	"hyperdrive": [
+		{
+			"binding": "HYPERDRIVE_SHARED",
+			"id": "81c6d762d7474733a12bd803f480e46e",
+			"localConnectionString": "postgresql://postgres:postgres@127.0.0.1:5432/stockroom_test"
+		},
+		{
+			"binding": "HYPERDRIVE_ENTERPRISE",
+			"id": "14e16eb814d244ecab000a65b1aefe0d",
+			"localConnectionString": "postgresql://postgres:postgres@127.0.0.1:5432/stockroom_enterprise_test"
+		}
+	],
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "USER_STATE",
+				"class_name": "UserState"
+			}
+		]
+	},
+	"migrations": [
+		{
+			"tag": "v1",
+			"new_sqlite_classes": ["UserState"]
+		}
+	]
+}

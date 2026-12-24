@@ -81,9 +81,7 @@ Every step is built with **Claude in a thread of your bootcamp's Claude project*
 
 **1. Start a new thread for this step in your bootcamp's Claude project, then copy your step 10 code into `step-11-durable-objects/`.**
 
-```text
-Copy my step-10 code into step-11-durable-objects/ and set it up as a new step by following "Copying a step" in AGENTS.md, so it deploys as learn-mcp-step-11 with its own resources and my earlier steps keep working while they are graded. Before you create anything, list what you will copy, rename and create, and tell me anything I have to do by hand.
-```
+
 
 **2. Switch to plan mode and plan the Durable Object.**
 

@@ -1,0 +1,6 @@
+BETTER_AUTH_SECRET="replace-with-random-32-char-secret"
+BETTER_AUTH_URL="http://localhost:8787"
+DATABASE_URL="postgresql://user:password@ep-shared.neon.tech/neondb?sslmode=require"
+ENTERPRISE_DATABASE_URL="postgresql://user:password@ep-enterprise.neon.tech/neondb?sslmode=require"
+CLOUDFLARE_ACCOUNT_ID="your-cloudflare-account-id"
+WORKERS_AI_API_TOKEN="your-workers-ai-api-token"

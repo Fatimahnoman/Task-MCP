@@ -1,0 +1,81 @@
+{
+  "version": "1.0",
+  "model": "@cf/baai/bge-m3",
+  "dimensions": 1024,
+  "threshold": 0.56,
+  "testEmbedderThreshold": 0.20,
+  "questions": [
+    {
+      "id": "compA-q1",
+      "company": "company_a",
+      "question": "Can I give a 15% discount to a first-time buyer?",
+      "expected": { "document_id": "discounts.md", "line": 2 }
+    },
+    {
+      "id": "compA-q2",
+      "company": "company_a",
+      "question": "What discount is allowed on bulk orders over 500 units?",
+      "expected": { "document_id": "discounts.md", "line": 3 }
+    },
+    {
+      "id": "compA-q3",
+      "company": "company_a",
+      "question": "What is our returns rule for opened items?",
+      "expected": { "document_id": "returns.md", "line": 2 }
+    },
+    {
+      "id": "compA-q4",
+      "company": "company_a",
+      "question": "How many days do customers have to return defective goods?",
+      "expected": { "document_id": "returns.md", "line": 3 }
+    },
+    {
+      "id": "compA-q5",
+      "company": "company_a",
+      "question": "What payment terms do we offer approved wholesale accounts?",
+      "expected": { "document_id": "credit-terms.md", "line": 2 }
+    },
+    {
+      "id": "compA-q6",
+      "company": "company_a",
+      "question": "Do we accept cryptocurrency or Bitcoin for invoice payments?",
+      "expected": "abstain"
+    },
+    {
+      "id": "compB-q1",
+      "company": "company_b",
+      "question": "Can I give a 15% discount to a new customer?",
+      "expected": { "document_id": "discounts.md", "line": 2 }
+    },
+    {
+      "id": "compB-q2",
+      "company": "company_b",
+      "question": "Who must approve any price reduction above 8%?",
+      "expected": { "document_id": "discounts.md", "line": 3 }
+    },
+    {
+      "id": "compB-q3",
+      "company": "company_b",
+      "question": "Can a customer send back opened cold-chain packaging?",
+      "expected": { "document_id": "returns.md", "line": 2 }
+    },
+    {
+      "id": "compB-q4",
+      "company": "company_b",
+      "question": "What restocking fee applies to unopened returns?",
+      "expected": { "document_id": "returns.md", "line": 3 }
+    },
+    {
+      "id": "compB-q5",
+      "company": "company_b",
+      "question": "What is the credit limit for newly onboarded enterprise accounts?",
+      "expected": { "document_id": "credit-terms.md", "line": 2 }
+    },
+    {
+      "id": "compB-q6",
+      "company": "company_b",
+      "question": "What is our company dress code for warehouse visitors?",
+      "expected": "abstain"
+    }
+  ]
+}
