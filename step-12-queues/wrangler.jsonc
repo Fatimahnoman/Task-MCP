@@ -1,0 +1,71 @@
+{
+	// Step 12's own Worker.
+	"name": "learn-mcp-step-12",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-24",
+	"vars": {
+		"BETTER_AUTH_URL": "https://learn-mcp-step-12.fatima-mcp.workers.dev"
+	},
+	"ai": {
+		"binding": "AI"
+	},
+	"d1_databases": [
+		{
+			"binding": "AUTH_DB",
+			"database_name": "learn-mcp-step-12-auth",
+			"database_id": "58f64137-a012-4bb1-9e90-748ba0c5816c"
+		}
+	],
+	"kv_namespaces": [
+		{
+			"binding": "TENANT_KV",
+			"id": "73750e3576a2409d9252dcce3258362d"
+		}
+	],
+	"hyperdrive": [
+		{
+			"binding": "HYPERDRIVE_SHARED",
+			"id": "81c6d762d7474733a12bd803f480e46e",
+			"localConnectionString": "postgresql://postgres:postgres@127.0.0.1:5432/stockroom_test"
+		},
+		{
+			"binding": "HYPERDRIVE_ENTERPRISE",
+			"id": "14e16eb814d244ecab000a65b1aefe0d",
+			"localConnectionString": "postgresql://postgres:postgres@127.0.0.1:5432/stockroom_enterprise_test"
+		}
+	],
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "USER_STATE",
+				"class_name": "UserState"
+			}
+		]
+	},
+	"migrations": [
+		{
+			"tag": "v1",
+			"new_sqlite_classes": ["UserState"]
+		}
+	],
+	"queues": {
+		"producers": [
+			{
+				"binding": "ORDER_IMPORTS",
+				"queue": "learn-mcp-step-12-order-imports"
+			}
+		],
+		"consumers": [
+			{
+				"queue": "learn-mcp-step-12-order-imports",
+				"max_batch_size": 10,
+				"max_batch_timeout": 5,
+				"max_retries": 3,
+				"dead_letter_queue": "learn-mcp-step-12-order-imports-dlq"
+			},
+			{
+				"queue": "learn-mcp-step-12-order-imports-dlq"
+			}
+		]
+	}
+}
